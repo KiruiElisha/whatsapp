@@ -100,7 +100,16 @@ def get_prices(codes: list[str]) -> dict:
 	rows = frappe.get_all(
 		"Item Price",
 		filters={"item_code": ["in", codes], "price_list": plist, "selling": 1},
-		fields=["item_code", "price_list_rate", "currency", "uom", "valid_from", "valid_upto", "customer", "batch_no"],
+		fields=[
+			"item_code",
+			"price_list_rate",
+			"currency",
+			"uom",
+			"valid_from",
+			"valid_upto",
+			"customer",
+			"batch_no",
+		],
 		order_by="valid_from asc, modified asc",
 	)
 	now = frappe.utils.getdate(today())
@@ -150,7 +159,7 @@ def find_customer(contact) -> str | None:
 		frappe.db.sql_list(
 			f"""select distinct dl.link_name from `tabContact Phone` cp
 			join `tabDynamic Link` dl on dl.parenttype = 'Contact' and dl.parent = cp.parent
-			where dl.link_doctype = 'Customer' and {clean.format('cp.phone')} like %s""",
+			where dl.link_doctype = 'Customer' and {clean.format("cp.phone")} like %s""",
 			tail,
 		)
 	)
@@ -204,7 +213,9 @@ def _build_context(contact, text: str, settings) -> tuple[str, list[dict]]:
 		)
 		for item in items:
 			line = f"- [{item['item_code']}] {item['item_name']}: "
-			line += f"{item['price']} per {item['uom']}" if item["price"] else "no price on file, offer to check"
+			line += (
+				f"{item['price']} per {item['uom']}" if item["price"] else "no price on file, offer to check"
+			)
 			if item["stock"] is not None:
 				if item["stock"] <= 0:
 					line += ", out of stock"

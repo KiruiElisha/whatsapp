@@ -19,7 +19,9 @@ class WhatsAppContact(Document):
 
 	def pause(self, minutes: int) -> None:
 		if minutes > 0:
-			self.db_set("ai_paused_until", add_to_date(now_datetime(), minutes=minutes), update_modified=False)
+			self.db_set(
+				"ai_paused_until", add_to_date(now_datetime(), minutes=minutes), update_modified=False
+			)
 
 	def get_state(self) -> str | None:
 		"""Current flow step, or None once it has expired."""

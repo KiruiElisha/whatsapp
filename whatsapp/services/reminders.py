@@ -36,7 +36,12 @@ def send_hour(settings) -> int | None:
 	hours = [*range(PREFERRED_HOUR, 24), *range(PREFERRED_HOUR - 1, -1, -1)]
 	day = getdate(today())
 	return next(
-		(h for h in hours if settings.is_within_business_hours(datetime.datetime.combine(day, datetime.time(h)))), None
+		(
+			h
+			for h in hours
+			if settings.is_within_business_hours(datetime.datetime.combine(day, datetime.time(h)))
+		),
+		None,
 	)
 
 
@@ -57,7 +62,11 @@ def daily() -> None:
 
 
 def steps(settings) -> list[int]:
-	days = {cint(part) for part in str(settings.get("reminder_days") or "1,7,14").split(",") if part.strip().isdigit()}
+	days = {
+		cint(part)
+		for part in str(settings.get("reminder_days") or "1,7,14").split(",")
+		if part.strip().isdigit()
+	}
 	return sorted(day for day in days if day > 0)
 
 
@@ -78,9 +87,19 @@ def due_today(settings) -> dict:
 			"docstatus": 1,
 			"is_return": 0,
 			"outstanding_amount": [">", 0],
-			"due_date": ["between", [add_days(now, -(schedule[-1] + GRACE_DAYS)), add_days(now, -schedule[0])]],
+			"due_date": [
+				"between",
+				[add_days(now, -(schedule[-1] + GRACE_DAYS)), add_days(now, -schedule[0])],
+			],
 		},
-		fields=["name", "customer", "customer_name", "due_date", "outstanding_amount", "party_account_currency as currency"],
+		fields=[
+			"name",
+			"customer",
+			"customer_name",
+			"due_date",
+			"outstanding_amount",
+			"party_account_currency as currency",
+		],
 		order_by="due_date asc",
 	)
 
@@ -92,7 +111,12 @@ def due_today(settings) -> dict:
 			continue
 		group = groups.setdefault(
 			(row.customer, row.currency),
-			{"customer": row.customer, "customer_name": row.customer_name, "currency": row.currency, "invoices": []},
+			{
+				"customer": row.customer,
+				"customer_name": row.customer_name,
+				"currency": row.currency,
+				"invoices": [],
+			},
 		)
 		group["invoices"].append({**row, "step": step})
 
@@ -136,7 +160,10 @@ def reachable_number(invoice: str, settings) -> tuple[str | None, str | None]:
 	if settings.is_excluded(number):
 		return None, _("On the excluded numbers list")
 	contact = frappe.db.get_value(
-		"WhatsApp Contact", {"wa_id": number}, ["opted_out", "blocked", "exclude_from_auto_reply"], as_dict=True
+		"WhatsApp Contact",
+		{"wa_id": number},
+		["opted_out", "blocked", "exclude_from_auto_reply"],
+		as_dict=True,
 	)
 	if contact and contact.opted_out:
 		return None, _("Opted out of messages")

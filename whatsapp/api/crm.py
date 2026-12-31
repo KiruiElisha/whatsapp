@@ -68,12 +68,18 @@ def setup_steps(settings) -> list[dict]:
 			"label": _("Connect your WhatsApp number"),
 			"done": bool(settings.enabled and any(row.connection_state == "connected" for row in accounts)),
 		},
-		{"label": _("Receive incoming messages"), "done": bool(settings.webhook_enabled and receives(settings))},
+		{
+			"label": _("Receive incoming messages"),
+			"done": bool(settings.webhook_enabled and receives(settings)),
+		},
 		{
 			"label": _("Add the AI provider's API key"),
 			"done": bool(settings.get_password("ai_api_key", raise_exception=False)),
 		},
-		{"label": _("Describe your business to the assistant"), "done": bool((settings.business_context or "").strip())},
+		{
+			"label": _("Describe your business to the assistant"),
+			"done": bool((settings.business_context or "").strip()),
+		},
 	]
 
 
@@ -129,8 +135,13 @@ def sales_stats(settings, since) -> dict:
 				limit=3,
 			)
 		]
-	return {"on": bool(settings.create_lead_for_prospects), "drafts": bool(settings.get("draft_quotations")),
-		"leads": cint(leads), "quotes": cint(quotes), "recent": recent}
+	return {
+		"on": bool(settings.create_lead_for_prospects),
+		"drafts": bool(settings.get("draft_quotations")),
+		"leads": cint(leads),
+		"quotes": cint(quotes),
+		"recent": recent,
+	}
 
 
 def payment_stats(settings, since) -> dict:
@@ -165,7 +176,12 @@ def payment_stats(settings, since) -> dict:
 				for name in invoices
 				if name in rows
 			][:3]
-	return {"on": bool(settings.get("payment_reminders_enabled")), "sent": sent, "paid": paid, "recent": recent}
+	return {
+		"on": bool(settings.get("payment_reminders_enabled")),
+		"sent": sent,
+		"paid": paid,
+		"recent": recent,
+	}
 
 
 def helper_stats(settings, since) -> dict:
@@ -241,7 +257,9 @@ def set_agent(agent: str, on: int | str | bool) -> dict:
 		settings.auto_reply_enabled = 1
 		settings.ai_enabled = 1
 		if not ai.is_configured(settings):
-			frappe.throw(_("Add the AI provider's API key and describe your business in WhatsApp Settings first."))
+			frappe.throw(
+				_("Add the AI provider's API key and describe your business in WhatsApp Settings first.")
+			)
 	if on and agent == "sales":
 		# Leads come from the qualification, so one cannot run without the other.
 		settings.ai_qualify_leads = 1
@@ -317,7 +335,9 @@ def shape(row) -> dict:
 
 
 @frappe.whitelist()
-def conversations(search: str | None = None, view: str = "all", start: int | str = 0, limit: int | str = 30) -> dict:
+def conversations(
+	search: str | None = None, view: str = "all", start: int | str = 0, limit: int | str = 30
+) -> dict:
 	"""Chats, newest first."""
 	can_read()
 	filters = {"blocked": 0, "last_message_on": ["is", "set"]}
@@ -413,7 +433,10 @@ def reply(contact: str, message: str) -> dict:
 	frappe.db.commit()
 	try:
 		send_message(
-			to=f"{doc.wa_id}@g.us" if doc.is_group else doc.wa_id, message=message.strip(), account=account, agent="Staff"
+			to=f"{doc.wa_id}@g.us" if doc.is_group else doc.wa_id,
+			message=message.strip(),
+			account=account,
+			agent="Staff",
 		)
 	except Exception as exc:
 		# Keep the message marked Failed in the chat: the error undoes anything not committed.
@@ -470,7 +493,9 @@ def add_quotation_totals(cards: list[dict]) -> None:
 		return
 	totals = {
 		row.name: fmt_money(row.grand_total, currency=row.currency)
-		for row in frappe.get_all("Quotation", filters={"name": ["in", names]}, fields=["name", "grand_total", "currency"])
+		for row in frappe.get_all(
+			"Quotation", filters={"name": ["in", names]}, fields=["name", "grand_total", "currency"]
+		)
 	}
 	for card in cards:
 		card["quotation_total"] = totals.get(card.get("draft_quotation"))

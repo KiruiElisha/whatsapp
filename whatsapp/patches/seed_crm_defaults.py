@@ -24,6 +24,8 @@ def execute() -> None:
 			frappe.db.set_single_value("WhatsApp Settings", fieldname, meta.get_field(fieldname).default)
 
 	for name in frappe.get_all("WhatsApp Contact", filters={"last_message": ["is", "not set"]}, pluck="name"):
-		text = frappe.db.get_value("WhatsApp Chat Message", {"contact": name}, "message", order_by="creation desc")
+		text = frappe.db.get_value(
+			"WhatsApp Chat Message", {"contact": name}, "message", order_by="creation desc"
+		)
 		if text:
 			frappe.db.set_value("WhatsApp Contact", name, "last_message", text[:140], update_modified=False)

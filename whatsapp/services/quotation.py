@@ -72,7 +72,9 @@ def _draft(contact_name: str, items: list[dict], settings) -> str:
 		doc = frappe.new_doc("Quotation")
 		doc.quotation_to = party_type
 		doc.party_name = party
-		doc.company = frappe.defaults.get_global_default("company") or frappe.db.get_value("Company", {}, "name")
+		doc.company = frappe.defaults.get_global_default("company") or frappe.db.get_value(
+			"Company", {}, "name"
+		)
 		doc.order_type = "Sales"
 		doc.selling_price_list = erp.price_list()
 
@@ -82,8 +84,13 @@ def _draft(contact_name: str, items: list[dict], settings) -> str:
 	doc.set_missing_values()
 	doc.save(ignore_permissions=True)
 	if updating:
-		asked = ", ".join(f"{row['item_code']} x {row['qty']:g} {row.get('uom') or ''}".strip() for row in items)
-		doc.add_comment("Comment", frappe._("The customer asked on WhatsApp for: {0}").format(frappe.utils.escape_html(asked)))
+		asked = ", ".join(
+			f"{row['item_code']} x {row['qty']:g} {row.get('uom') or ''}".strip() for row in items
+		)
+		doc.add_comment(
+			"Comment",
+			frappe._("The customer asked on WhatsApp for: {0}").format(frappe.utils.escape_html(asked)),
+		)
 	else:
 		doc.add_comment("Comment", frappe._("Drafted from a WhatsApp chat. Check it before sending."))
 
@@ -114,7 +121,9 @@ def party_for(contact, settings) -> tuple[str, str]:
 	name = contact.lead or lead.find_existing(contact)
 	if not name:
 		name = lead.create_lead(
-			contact, {"summary": contact.ai_summary, "intent": contact.intent, "lead_score": contact.lead_score}, settings
+			contact,
+			{"summary": contact.ai_summary, "intent": contact.intent, "lead_score": contact.lead_score},
+			settings,
 		)
 	if not name:
 		frappe.throw(frappe._("Could not create a Lead for {0}.").format(contact.wa_id))
