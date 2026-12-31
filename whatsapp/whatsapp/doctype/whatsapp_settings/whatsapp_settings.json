@@ -637,6 +637,7 @@
   },
   {
    "default": "0",
+   "depends_on": "create_lead_for_prospects",
    "fieldname": "draft_quotations",
    "fieldtype": "Check",
    "label": "Draft Quotations",
@@ -652,7 +653,7 @@
    "fieldname": "payment_reminders_enabled",
    "fieldtype": "Check",
    "label": "Send Payment Reminders",
-   "description": "Runs once a day at 9 am."
+   "description": "Runs once a day at 9 am, or at the nearest full hour inside your business hours."
   },
   {
    "default": "1,7,14",

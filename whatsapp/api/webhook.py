@@ -35,6 +35,13 @@ ACK_STATUS = {
 # 3 delivered, 4 read, 5 played.
 RECEIPT_STATUS = {1: "Sent", 2: "Sent", 3: "Delivered", 4: "Read", 5: "Read"}
 
+# Baileys containers that are not somebody writing a message.
+NOT_A_MESSAGE = ("text", "unknown", "protocol", "reaction", "senderkeydistribution")
+
+# How long a delivery is remembered: briefly while it is being saved, then long enough for retries.
+CLAIM_SECONDS = 15
+SEEN_SECONDS = 600
+
 CONNECTION_EVENTS = ("connected", "disconnected", "logged_out")
 
 
@@ -160,6 +167,7 @@ def handle(payload: dict, settings) -> dict:
 	log_name = log_incoming(parsed, payload, settings, account)
 
 	frappe.db.commit()
+	mark_seen(parsed)
 
 	result = None
 	try:
@@ -185,9 +193,25 @@ def is_duplicate(parsed: dict) -> bool:
 		return True
 	# Covers a retry that lands while the first delivery is still waiting for the AI,
 	# and sites that do not log incoming messages.
-	return not frappe.cache.set(
-		frappe.cache.make_key(f"whatsapp_seen:{message_id}"), 1, nx=True, ex=600
-	)
+	# The claim is short, so a message whose worker died before saving it is accepted on a later retry.
+	return not frappe.cache.set(seen_key(message_id), 1, nx=True, ex=CLAIM_SECONDS)
+
+
+def seen_key(message_id: str):
+	return frappe.cache.make_key(f"whatsapp_seen:{message_id}")
+
+
+def mark_seen(parsed: dict) -> None:
+	if parsed.get("message_id"):
+		frappe.cache.set(seen_key(parsed["message_id"]), 1, ex=SEEN_SECONDS)
+
+
+def is_staff_message(parsed: dict) -> bool:
+	"""False for receipts, reactions and sync notices, which also arrive as from our number."""
+	event = str(parsed.get("event") or "").lower()
+	if any(word in event for word in ("ack", "status", "receipt", "update")):
+		return False
+	return bool(parsed.get("message")) or (parsed.get("message_type") or "text") not in NOT_A_MESSAGE
 
 
 def handle_own_message(parsed: dict, settings) -> dict:
@@ -203,7 +227,7 @@ def handle_own_message(parsed: dict, settings) -> dict:
 	text = parsed.get("message") or ""
 	echo = {"status": "ignored", "reason": "outgoing echo"}
 
-	if not number or parsed.get("is_group") or was_sent_by_us(number, text):
+	if not number or parsed.get("is_group") or not is_staff_message(parsed) or was_sent_by_us(number, text):
 		return echo
 	if any(digits_only(row.phone_number) == number for row in settings.accounts if row.phone_number):
 		return echo

@@ -408,13 +408,17 @@ def reply(contact: str, message: str) -> dict:
 		account = None
 
 	# Pause first, so a customer message landing during the send is left to staff.
+	# Committed, or other requests would not see it until the send is over.
 	doc.pause(settings.pause_minutes())
+	frappe.db.commit()
 	try:
 		send_message(
 			to=f"{doc.wa_id}@g.us" if doc.is_group else doc.wa_id, message=message.strip(), account=account, agent="Staff"
 		)
-	except frappe.ValidationError as exc:
-		if frappe.get_message_log():
+	except Exception as exc:
+		# Keep the message marked Failed in the chat: the error undoes anything not committed.
+		frappe.db.commit()
+		if not isinstance(exc, frappe.ValidationError) or frappe.get_message_log():
 			raise
 		# The gateway's errors carry a reason but do not show it by themselves.
 		frappe.throw(str(exc), title=_("Message not sent"))

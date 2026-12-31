@@ -159,6 +159,50 @@ class TestConversation(CRMTestCase):
 		self.world.fail_send = True
 		with self.assertRaises(frappe.ValidationError):
 			crm.reply(self.contact().name, "Are you there?")
+		# What the request handler does after an error.
+		frappe.db.rollback()
+		failed = frappe.get_last_doc("WhatsApp Chat Message", {"agent": "Staff"})
+		self.assertEqual((failed.status, failed.message), ("Failed", "Are you there?"))
+
+	def test_staff_reply_while_the_ai_is_thinking_wins(self):
+		self.receive("hello")
+		frappe.db.set_single_value("WhatsApp Settings", {"send_fallback_reply": 1, "fallback_reply": "We will be in touch."})
+		frappe.clear_document_cache("WhatsApp Settings", "WhatsApp Settings")
+		self.addCleanup(frappe.db.set_single_value, "WhatsApp Settings", "send_fallback_reply", 0)
+		model = self.world.model
+
+		def slow(*args, **kwargs):
+			crm.reply(self.contact().name, "Peter here.")
+			return model(*args, **kwargs)
+
+		with patch("whatsapp.services.ai.requests.post", side_effect=slow):
+			self.assertFalse(self.receive("are you open?")["auto_reply"])
+		self.assertEqual(len(self.world.sent), 2)
+		self.assertIn("Peter here.", json.dumps(self.world.sent[-1]))
+
+	def test_receipts_and_reactions_are_not_staff(self):
+		def own(event, content):
+			return {"instance_id": "test-main", "data": {"event": event, "message": {
+				"key": {"remoteJid": f"{PHONE}@s.whatsapp.net", "fromMe": True, "id": frappe.generate_hash(length=8)},
+				"message": content}}}
+
+		self.receive("hello")
+		settings = frappe.get_cached_doc("WhatsApp Settings")
+		for payload in (own("message.ack", {}), own("messages.upsert", {}),
+			own("messages.upsert", {"reactionMessage": {"text": "ok"}}), own("messages.update", {"conversation": "x"})):
+			self.assertEqual(webhook.handle(payload, settings)["status"], "ignored")
+		self.assertFalse(self.contact().is_paused())
+		webhook.handle(own("messages.upsert", {"imageMessage": {"url": "https://x.test/a.jpg"}}), settings)
+		self.assertTrue(self.contact().is_paused())
+
+	def test_message_is_remembered_longer_once_saved(self):
+		parsed = {"message_id": frappe.generate_hash(length=12)}
+		self.assertFalse(webhook.is_duplicate(parsed))
+		self.assertTrue(webhook.is_duplicate(parsed))
+		key = webhook.seen_key(parsed["message_id"])
+		self.assertLessEqual(frappe.cache.ttl(key), webhook.CLAIM_SECONDS)
+		webhook.mark_seen(parsed)
+		self.assertGreater(frappe.cache.ttl(key), webhook.CLAIM_SECONDS)
 
 	def test_pipeline(self):
 		self.world.answer = {"lead_status": "Prospect", "lead_score": 80, "intent": "Wants paper"}
@@ -316,6 +360,34 @@ class TestERPNext(CRMTestCase):
 		stats = crm.overview()["agents"]["payments"]
 		self.assertEqual((stats["sent"], stats["paid"]), (1, 0))
 
+	def test_reminders_are_not_repeated_with_logging_off(self):
+		self.make_invoice(1)
+		frappe.db.set_single_value("WhatsApp Settings", "log_outgoing", 0)
+		frappe.clear_document_cache("WhatsApp Settings", "WhatsApp Settings")
+		reminders.run(pause=False)
+		reminders.run(pause=False)
+		self.assertEqual(len(self.world.sent), 1)
+
+	def test_draft_keeps_what_staff_changed(self):
+		self.receive("hello")
+		contact = self.contact()
+		name = quotation.draft(contact.name, [{"item_code": "CRM-A4", "qty": 20, "uom": "Nos"}])
+		doc = frappe.get_doc("Quotation", name)
+		doc.items[0].rate = 600
+		doc.save()
+		quotation.draft(contact.name, [{"item_code": "CRM-INK", "qty": 5, "uom": "Nos"}])
+		quotation.draft(contact.name, [{"item_code": "CRM-A4", "qty": 30, "uom": "Nos"}])
+		doc.reload()
+		self.assertEqual([(i.item_code, i.qty, i.rate) for i in doc.items], [("CRM-A4", 30, 600), ("CRM-INK", 5, 2400)])
+
+	def test_no_drafts_while_the_sales_agent_is_off(self):
+		result = {"quote_items": [{"item_code": "CRM-A4", "qty": 1, "uom": "Nos"}]}
+		with patch("whatsapp.services.quotation.frappe.enqueue") as enqueue:
+			for sales in (0, 1):
+				settings = frappe._dict(create_lead_for_prospects=sales, draft_quotations=1)
+				self.assertEqual(quotation.queue(frappe._dict(name="x"), result, settings), bool(sales))
+		self.assertEqual(enqueue.call_count, 1)
+
 	def test_failed_reminder_is_tried_again(self):
 		self.make_invoice(1)
 		self.world.fail_send = True
@@ -333,6 +405,14 @@ class TestERPNext(CRMTestCase):
 		crm.set_agent("payments", 0)
 		self.assertEqual(reminders.run(pause=False)["sent"], 0)
 		self.assertEqual(self.world.sent, [])
+
+	def test_reminders_follow_business_hours(self):
+		settings = frappe.get_doc("WhatsApp Settings")
+		self.assertEqual(reminders.send_hour(settings), 9)
+		settings.update({"restrict_business_hours": 1, "working_days": ""})
+		for start, end, hour in (("08:00:00", "17:00:00", 9), ("10:30:00", "17:00:00", 11), ("05:00:00", "08:00:00", 8)):
+			settings.update({"business_hours_start": start, "business_hours_end": end})
+			self.assertEqual(reminders.send_hour(settings), hour)
 
 	def test_steps(self):
 		self.assertEqual([reminders.current_step(d, [1, 7, 14]) for d in (0, 1, 3, 4, 7, 9, 10, 16, 17)],

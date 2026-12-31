@@ -151,8 +151,8 @@ after_migrate = "whatsapp.install.after_migrate"
 
 scheduler_events = {
 	"cron": {
-		# Payment reminders, in the morning by the site's own clock.
-		"0 9 * * *": ["whatsapp.services.reminders.daily"],
+		# Payment reminders: checked hourly, sent once a day (see reminders.send_hour).
+		"0 * * * *": ["whatsapp.services.reminders.daily"],
 	},
 	"daily": [
 		"whatsapp.whatsapp.doctype.whatsapp_chat_message.whatsapp_chat_message.delete_old_logs",

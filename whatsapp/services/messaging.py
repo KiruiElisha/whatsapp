@@ -58,7 +58,8 @@ def send_message(
 	has_media = bool(media_url or media_base64)
 
 	log = None
-	if settings.log_outgoing:
+	# An agent_key is how an agent knows what it already sent, so those are kept even with logging off.
+	if settings.log_outgoing or agent_key:
 		log = frappe.get_doc(
 			{
 				"doctype": "WhatsApp Chat Message",

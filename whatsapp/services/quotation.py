@@ -15,7 +15,9 @@ MAX_QTY = 100000
 def queue(contact, result: dict, settings) -> bool:
 	"""Hand the drafting to a worker so the customer's reply is not held up."""
 	items = result.get("quote_items") or []
-	if not (items and cint(settings.get("draft_quotations")) and erp.is_available()):
+	# Drafting belongs to the sales agent: switching that off stops it too.
+	enabled = cint(settings.create_lead_for_prospects) and cint(settings.get("draft_quotations"))
+	if not (items and enabled and erp.is_available()):
 		return False
 
 	frappe.enqueue(
@@ -63,8 +65,9 @@ def _draft(contact_name: str, items: list[dict], settings) -> str:
 	existing = contact.draft_quotation
 	if existing and frappe.db.get_value("Quotation", existing, "docstatus") == 0:
 		doc = frappe.get_doc("Quotation", existing)
-		doc.set("items", [])
+		updating = True
 	else:
+		updating = False
 		party_type, party = party_for(contact, settings)
 		doc = frappe.new_doc("Quotation")
 		doc.quotation_to = party_type
@@ -73,18 +76,31 @@ def _draft(contact_name: str, items: list[dict], settings) -> str:
 		doc.order_type = "Sales"
 		doc.selling_price_list = erp.price_list()
 
-	for row in items:
-		doc.append("items", row)
+	merge_items(doc, items)
 
 	doc.flags.ignore_permissions = True
 	doc.set_missing_values()
 	doc.save(ignore_permissions=True)
-	if not existing or existing != doc.name:
+	if updating:
+		asked = ", ".join(f"{row['item_code']} x {row['qty']:g} {row.get('uom') or ''}".strip() for row in items)
+		doc.add_comment("Comment", frappe._("The customer asked on WhatsApp for: {0}").format(frappe.utils.escape_html(asked)))
+	else:
 		doc.add_comment("Comment", frappe._("Drafted from a WhatsApp chat. Check it before sending."))
 
 	contact.db_set("draft_quotation", doc.name, update_modified=False)
 	frappe.db.commit()
 	return doc.name
+
+
+def merge_items(doc, items: list[dict]) -> None:
+	"""Add what the customer asked for, leaving everything else on the draft as staff left it."""
+	for row in items:
+		current = next((line for line in doc.items if line.item_code == row["item_code"]), None)
+		if not current:
+			doc.append("items", row)
+		elif not row.get("uom") or current.uom == row["uom"]:
+			current.qty = row["qty"]
+		# Staff changed the unit: the quantities do not compare, so only the comment mentions it.
 
 
 def party_for(contact, settings) -> tuple[str, str]:

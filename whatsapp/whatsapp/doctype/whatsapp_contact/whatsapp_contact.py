@@ -10,6 +10,13 @@ class WhatsAppContact(Document):
 		"""Staff have this chat, so nothing automatic is sent."""
 		return bool(self.ai_paused_until) and now_datetime() < frappe.utils.get_datetime(self.ai_paused_until)
 
+	def is_paused_now(self) -> bool:
+		"""is_paused, seeing a pause another request saved since this one began."""
+		# A new transaction: within the old one MariaDB keeps showing the old value.
+		frappe.db.commit()
+		self.ai_paused_until = frappe.db.get_value(self.doctype, self.name, "ai_paused_until")
+		return self.is_paused()
+
 	def pause(self, minutes: int) -> None:
 		if minutes > 0:
 			self.db_set("ai_paused_until", add_to_date(now_datetime(), minutes=minutes), update_modified=False)

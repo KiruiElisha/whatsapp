@@ -74,6 +74,10 @@ def process(inbound: dict, message_log: str | None = None) -> dict | None:
 			update_modified=False,
 		)
 
+		# Staff took over, or the assistant handed over: nothing further is sent.
+		if contact.is_paused():
+			return {"matched": rule.name, "sent": result} if result else None
+
 		if rule.stop_processing:
 			return {"matched": rule.name, "sent": result}
 
@@ -203,6 +207,8 @@ def send_default_reply(contact, context: dict, settings, within_hours: bool, mes
 		reply = send_ai_reply(contact, context, settings, message_log)
 		if reply:
 			return {"matched": "ai", "sent": reply}
+		if contact.is_paused():
+			return None
 
 	message = None
 	if not within_hours and settings.outside_hours_reply:
@@ -239,6 +245,10 @@ def send_ai_reply(
 		return None
 
 	if not result:
+		return None
+
+	# The AI takes seconds; staff may have answered meanwhile.
+	if contact.is_paused_now():
 		return None
 
 	if settings.ai_qualify_leads:

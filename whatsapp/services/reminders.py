@@ -6,12 +6,13 @@ Invoices already past the last step are left alone, so switching this on never
 messages the whole back catalogue.
 """
 
+import datetime
 import random
 import time
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, date_diff, flt, fmt_money, formatdate, getdate, today
+from frappe.utils import add_days, cint, date_diff, flt, fmt_money, formatdate, getdate, now_datetime, today
 
 from whatsapp.services import erp
 from whatsapp.services.messaging import send_message
@@ -22,15 +23,29 @@ AGENT = "Payments Agent"
 # A step still counts for this many days, so a missed run is caught up.
 GRACE_DAYS = 2
 
+# Reminders go out at this hour, or the nearest one inside business hours.
+PREFERRED_HOUR = 9
+
 DEFAULT_MESSAGE = """Hello {{ customer_name }}, a friendly reminder that {{ total }} is overdue:
 {% for i in invoices %}- {{ i.name }}: {{ i.amount }}, due {{ i.due_date }}
 {% endfor %}If you have already paid, thank you, and please send us the payment reference."""
 
 
+def send_hour(settings) -> int | None:
+	"""The one hour of today in which reminders go out; None on a closed day."""
+	hours = [*range(PREFERRED_HOUR, 24), *range(PREFERRED_HOUR - 1, -1, -1)]
+	day = getdate(today())
+	return next(
+		(h for h in hours if settings.is_within_business_hours(datetime.datetime.combine(day, datetime.time(h)))), None
+	)
+
+
 def daily() -> None:
-	"""Scheduler entry point."""
+	"""Scheduler entry point, called every hour."""
 	settings = frappe.get_cached_doc("WhatsApp Settings")
 	if not (settings.enabled and cint(settings.get("payment_reminders_enabled")) and erp.is_available()):
+		return
+	if now_datetime().hour != send_hour(settings):
 		return
 	frappe.enqueue(
 		"whatsapp.services.reminders.run",
