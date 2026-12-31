@@ -41,6 +41,7 @@ class WhatsAppSettings(Document):
 		self.validate_accounts()
 		self.validate_working_days()
 		self.validate_excluded_numbers()
+		self.validate_reminders()
 
 	def build_webhook_endpoint(self) -> str:
 		"""Public URL WaClient should post to.
@@ -128,6 +129,15 @@ class WhatsAppSettings(Document):
 				)
 			)
 
+	def validate_reminders(self) -> None:
+		for part in (self.reminder_days or "").split(","):
+			if part.strip() and not (part.strip().isdigit() and int(part) > 0):
+				frappe.throw(_("Days After Due Date must be whole numbers like 1,7,14."))
+		if self.reminder_message:
+			from frappe.utils.jinja import validate_template
+
+			validate_template(self.reminder_message)
+
 	def validate_excluded_numbers(self) -> None:
 		"""Store excluded numbers normalised so any format the user types still matches."""
 		from whatsapp.utils.phone import digits_only
@@ -137,6 +147,11 @@ class WhatsAppSettings(Document):
 			if not cleaned:
 				frappe.throw(_("Row {0}: {1} is not a usable phone number.").format(row.idx, row.phone_number))
 			row.phone_number = cleaned
+
+	def pause_minutes(self) -> int:
+		"""How long automation stays quiet after staff step in. Unset means an hour."""
+		value = self.get("staff_pause_minutes")
+		return 60 if value is None else frappe.utils.cint(value)
 
 	def is_excluded(self, number: str) -> bool:
 		"""True when this number must never receive an automated reply."""

@@ -369,7 +369,9 @@ class TestDocumentNumber(TestCase):
 		frappe.db.rollback()
 
 	def test_number_falls_back_to_the_contact_person_when_the_document_has_none(self):
-		contact = frappe.get_doc({"doctype": "Contact", "first_name": "Jane", "mobile_no": "0712345678"}).insert()
+		# Contact fills mobile_no from its phone numbers table.
+		contact = frappe.get_doc({"doctype": "Contact", "first_name": "Jane",
+			"phone_nos": [{"phone": "0712345678", "is_primary_mobile_no": 1}]}).insert()
 		doc = frappe._dict(contact_person=contact.name)
 		self.assertEqual(send.document_number(doc), "0712345678")
 

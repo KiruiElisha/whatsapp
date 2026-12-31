@@ -30,6 +30,8 @@
   "auto_replied",
   "matched_rule",
   "generated_by_ai",
+  "agent",
+  "agent_key",
   "column_break_automation",
   "in_reply_to",
   "analysis_section",
@@ -206,6 +208,21 @@
    "read_only": 1
   },
   {
+   "fieldname": "agent",
+   "fieldtype": "Select",
+   "label": "Sent By",
+   "options": "\nCustomer Assistant\nPayments Agent\nStaff",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "agent_key",
+   "fieldtype": "Small Text",
+   "label": "Agent Key",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_automation",
    "fieldtype": "Column Break"
   },
@@ -330,7 +347,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-14 18:00:00.000000",
+ "modified": "2026-12-31 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Whatsapp",
  "name": "WhatsApp Chat Message",

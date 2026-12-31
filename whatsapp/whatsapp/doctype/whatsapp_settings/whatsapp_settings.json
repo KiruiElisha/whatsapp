@@ -90,6 +90,22 @@
   "column_break_lead",
   "lead_utm_source",
   "lead_help",
+  "agents_tab",
+  "erp_section",
+  "erp_data_enabled",
+  "erp_show_stock",
+  "erp_share_account",
+  "column_break_erp",
+  "staff_pause_minutes",
+  "sales_section",
+  "draft_quotations",
+  "payments_section",
+  "payment_reminders_enabled",
+  "reminder_days",
+  "column_break_payments",
+  "reminder_daily_limit",
+  "payments_message_section",
+  "reminder_message",
   "logging_tab",
   "log_incoming",
   "log_outgoing",
@@ -524,7 +540,7 @@
    "label": "Escalate to a Human"
   },
   {
-   "default": "Let me get a colleague to help with this — someone will reply shortly.",
+   "default": "Let me get a colleague to help with this \u2014 someone will reply shortly.",
    "depends_on": "eval:doc.ai_escalate_to_human",
    "fieldname": "ai_handoff_message",
    "fieldtype": "Small Text",
@@ -568,6 +584,105 @@
    "fieldtype": "HTML",
    "label": "Lead Help",
    "options": "<p class=\"text-muted small\">Requires ERPNext. The contact's WhatsApp number becomes the Lead's mobile number, and the AI summary is added as a note, so nothing is lost when a human picks the conversation up.</p>"
+  },
+  {
+   "fieldname": "agents_tab",
+   "fieldtype": "Tab Break",
+   "label": "CRM Agents"
+  },
+  {
+   "fieldname": "erp_section",
+   "fieldtype": "Section Break",
+   "label": "Customer Assistant"
+  },
+  {
+   "default": "1",
+   "fieldname": "erp_data_enabled",
+   "fieldtype": "Check",
+   "label": "Answer from ERPNext Prices and Stock",
+   "description": "Looks up the items a customer mentions and gives the assistant their selling price."
+  },
+  {
+   "default": "1",
+   "depends_on": "erp_data_enabled",
+   "fieldname": "erp_show_stock",
+   "fieldtype": "Check",
+   "label": "Include Stock Quantity",
+   "description": "When off, the assistant only knows whether an item is in stock."
+  },
+  {
+   "default": "0",
+   "depends_on": "erp_data_enabled",
+   "fieldname": "erp_share_account",
+   "fieldtype": "Check",
+   "label": "Include the Customer's Own Orders and Balance",
+   "description": "Only when the WhatsApp number matches exactly one Customer."
+  },
+  {
+   "fieldname": "column_break_erp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "60",
+   "fieldname": "staff_pause_minutes",
+   "fieldtype": "Int",
+   "label": "Pause After Staff Reply (Minutes)",
+   "non_negative": 1,
+   "description": "Automatic replies stop in a chat for this long after staff reply or the assistant hands over."
+  },
+  {
+   "fieldname": "sales_section",
+   "fieldtype": "Section Break",
+   "label": "Sales Agent"
+  },
+  {
+   "default": "0",
+   "fieldname": "draft_quotations",
+   "fieldtype": "Check",
+   "label": "Draft Quotations",
+   "description": "When a customer asks for a quote on items you stock, save a draft Quotation for staff to check. It is never submitted or sent automatically."
+  },
+  {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments Agent"
+  },
+  {
+   "default": "0",
+   "fieldname": "payment_reminders_enabled",
+   "fieldtype": "Check",
+   "label": "Send Payment Reminders",
+   "description": "Runs once a day at 9 am."
+  },
+  {
+   "default": "1,7,14",
+   "fieldname": "reminder_days",
+   "fieldtype": "Data",
+   "label": "Days After Due Date",
+   "description": "Comma separated. An invoice that is already past the last step is left alone."
+  },
+  {
+   "fieldname": "column_break_payments",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "50",
+   "fieldname": "reminder_daily_limit",
+   "fieldtype": "Int",
+   "label": "Most Customers a Day",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "payments_message_section",
+   "fieldtype": "Section Break",
+   "hide_border": 1
+  },
+  {
+   "default": "Hello {{ customer_name }}, a friendly reminder that {{ total }} is overdue:\n{% for i in invoices %}- {{ i.name }}: {{ i.amount }}, due {{ i.due_date }}\n{% endfor %}If you have already paid, thank you, and please send us the payment reference.",
+   "fieldname": "reminder_message",
+   "fieldtype": "Text",
+   "label": "Reminder Message",
+   "description": "Available: customer_name, total, invoices (each with name, amount, due_date)."
   },
   {
    "fieldname": "logging_tab",
@@ -635,13 +750,13 @@
    "fieldtype": "Password",
    "label": "API Key",
    "length": 255,
-   "description": "From whatsapp.nergaa.cloud → API keys. Sites on Nergaa Cloud get one automatically, so this can stay empty."
+   "description": "From whatsapp.nergaa.cloud \u2192 API keys. Sites on Nergaa Cloud get one automatically, so this can stay empty."
   },
   {
    "fieldname": "nergaa_help",
    "fieldtype": "HTML",
    "label": "Nergaa Help",
-   "options": "<p class=\"text-muted small\">Use <b>Link Phone</b> above to connect a WhatsApp number: scan the QR code with WhatsApp → Linked devices, or enter the phone number to get an 8-character pairing code. Incoming messages arrive through a signed webhook that Link Phone registers for you.</p>"
+   "options": "<p class=\"text-muted small\">Use <b>Link Phone</b> above to connect a WhatsApp number: scan the QR code with WhatsApp \u2192 Linked devices, or enter the phone number to get an 8-character pairing code. Incoming messages arrive through a signed webhook that Link Phone registers for you.</p>"
   },
   {
    "fieldname": "nergaa_webhook_id",
@@ -662,7 +777,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-14 10:00:00.000000",
+ "modified": "2026-12-31 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Whatsapp",
  "name": "WhatsApp Settings",
