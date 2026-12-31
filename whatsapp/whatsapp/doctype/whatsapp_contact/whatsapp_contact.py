@@ -6,6 +6,23 @@ from frappe.utils import add_to_date, now_datetime
 
 
 class WhatsAppContact(Document):
+	def is_paused(self) -> bool:
+		"""Staff have this chat, so nothing automatic is sent."""
+		return bool(self.ai_paused_until) and now_datetime() < frappe.utils.get_datetime(self.ai_paused_until)
+
+	def is_paused_now(self) -> bool:
+		"""is_paused, seeing a pause another request saved since this one began."""
+		# A new transaction: within the old one MariaDB keeps showing the old value.
+		frappe.db.commit()
+		self.ai_paused_until = frappe.db.get_value(self.doctype, self.name, "ai_paused_until")
+		return self.is_paused()
+
+	def pause(self, minutes: int) -> None:
+		if minutes > 0:
+			self.db_set(
+				"ai_paused_until", add_to_date(now_datetime(), minutes=minutes), update_modified=False
+			)
+
 	def get_state(self) -> str | None:
 		"""Current flow step, or None once it has expired."""
 		if not self.conversation_state:
@@ -71,9 +88,15 @@ def get_or_create(wa_id: str, push_name: str | None = None, is_group: bool = Fal
 	return contact
 
 
-def record_activity(contact: WhatsAppContact, direction: str) -> None:
+def record_activity(contact: WhatsAppContact, direction: str, text: str | None = None) -> None:
 	field = "incoming_count" if direction == "Incoming" else "outgoing_count"
-	contact.db_set(
-		{field: (contact.get(field) or 0) + 1, "last_message_on": now_datetime()},
-		update_modified=False,
-	)
+	updates = {
+		field: (contact.get(field) or 0) + 1,
+		"last_message_on": now_datetime(),
+		"last_message": (text or "").strip()[:140],
+	}
+	if direction == "Incoming":
+		updates["unread_count"] = (contact.unread_count or 0) + 1
+	contact.db_set(updates, update_modified=False)
+	# No details in the event: every desk user hears it, so the screen fetches what it may read.
+	frappe.publish_realtime("whatsapp_crm_update", {}, after_commit=True)

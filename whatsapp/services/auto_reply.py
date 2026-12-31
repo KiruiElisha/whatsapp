@@ -12,7 +12,7 @@ import re
 import frappe
 from frappe.utils import now_datetime
 
-from whatsapp.services import ai, lead
+from whatsapp.services import ai, lead, quotation
 from whatsapp.services.messaging import send_message
 from whatsapp.whatsapp.doctype.whatsapp_contact.whatsapp_contact import get_or_create
 
@@ -43,10 +43,15 @@ def process(inbound: dict, message_log: str | None = None) -> dict | None:
 	if contact.opted_out or contact.blocked or contact.exclude_from_auto_reply:
 		return None
 
+	# Staff are handling this chat.
+	if contact.is_paused():
+		return None
+
 	state = contact.get_state()
 	within_hours = settings.is_within_business_hours()
 
 	context = {
+		"account": inbound.get("account"),
 		"message": text,
 		"wa_id": wa_id,
 		"push_name": inbound.get("push_name") or "",
@@ -68,6 +73,10 @@ def process(inbound: dict, message_log: str | None = None) -> dict | None:
 			{"match_count": (rule.match_count or 0) + 1, "last_matched_on": now_datetime()},
 			update_modified=False,
 		)
+
+		# Staff took over, or the assistant handed over: nothing further is sent.
+		if contact.is_paused():
+			return {"matched": rule.name, "sent": result} if result else None
 
 		if rule.stop_processing:
 			return {"matched": rule.name, "sent": result}
@@ -147,6 +156,7 @@ def apply_rule(rule, contact, context: dict, settings, message_log: str | None) 
 		reply = send_message(
 			to=contact.wa_id,
 			message=render(rule.reply_message, context, rule.name),
+			account=context.get("account"),
 			in_reply_to=message_log,
 			matched_rule=rule.name,
 		)
@@ -157,6 +167,7 @@ def apply_rule(rule, contact, context: dict, settings, message_log: str | None) 
 			to=contact.wa_id,
 			template=rule.template,
 			context=context,
+			account=context.get("account"),
 			in_reply_to=message_log,
 			matched_rule=rule.name,
 		)
@@ -166,6 +177,7 @@ def apply_rule(rule, contact, context: dict, settings, message_log: str | None) 
 			message=render(rule.reply_message, context, rule.name),
 			media_url=rule.media_url,
 			media_filename=rule.media_filename,
+			account=context.get("account"),
 			in_reply_to=message_log,
 			matched_rule=rule.name,
 		)
@@ -195,6 +207,8 @@ def send_default_reply(contact, context: dict, settings, within_hours: bool, mes
 		reply = send_ai_reply(contact, context, settings, message_log)
 		if reply:
 			return {"matched": "ai", "sent": reply}
+		if contact.is_paused():
+			return None
 
 	message = None
 	if not within_hours and settings.outside_hours_reply:
@@ -208,6 +222,7 @@ def send_default_reply(contact, context: dict, settings, within_hours: bool, mes
 	reply = send_message(
 		to=contact.wa_id,
 		message=render(message, context, "fallback"),
+		account=context.get("account"),
 		in_reply_to=message_log,
 	)
 
@@ -232,12 +247,21 @@ def send_ai_reply(
 	if not result:
 		return None
 
+	# The AI takes seconds; staff may have answered meanwhile.
+	if contact.is_paused_now():
+		return None
+
 	if settings.ai_qualify_leads:
 		record_qualification(contact, result, message_log, settings)
+
+	quotation.queue(contact, result, settings)
 
 	text = result["reply"]
 	if result["needs_human"] and settings.ai_escalate_to_human and settings.ai_handoff_message:
 		text = (text + "\n\n" + settings.ai_handoff_message).strip() if text else settings.ai_handoff_message
+
+	if result["needs_human"] and settings.ai_escalate_to_human:
+		contact.pause(settings.pause_minutes())
 
 	if not text:
 		return None
@@ -245,8 +269,10 @@ def send_ai_reply(
 	reply = send_message(
 		to=contact.wa_id,
 		message=text,
+		account=context.get("account"),
 		in_reply_to=message_log,
 		matched_rule=rule,
+		agent="Customer Assistant",
 	)
 
 	if reply.get("whatsapp_message"):
@@ -279,6 +305,9 @@ def record_qualification(contact, result: dict, message_log: str | None, setting
 	# Keep the best score the contact has ever reached.
 	if (contact.lead_score or 0) > result["lead_score"]:
 		analysis.pop("lead_score")
+
+	if result["is_prospect"] and not contact.crm_stage:
+		analysis["crm_stage"] = "New"
 
 	contact.db_set(analysis, update_modified=False)
 

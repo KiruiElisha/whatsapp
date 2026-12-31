@@ -35,6 +35,13 @@ ACK_STATUS = {
 # 3 delivered, 4 read, 5 played.
 RECEIPT_STATUS = {1: "Sent", 2: "Sent", 3: "Delivered", 4: "Read", 5: "Read"}
 
+# Baileys containers that are not somebody writing a message.
+NOT_A_MESSAGE = ("text", "unknown", "protocol", "reaction", "senderkeydistribution")
+
+# How long a delivery is remembered: briefly while it is being saved, then long enough for retries.
+CLAIM_SECONDS = 15
+SEEN_SECONDS = 600
+
 CONNECTION_EVENTS = ("connected", "disconnected", "logged_out")
 
 
@@ -147,15 +154,20 @@ def handle(payload: dict, settings) -> dict:
 
 	# Our own outgoing messages echo back through the webhook.
 	if parsed.get("from_me"):
-		return {"status": "ignored", "reason": "outgoing echo"}
+		return handle_own_message(parsed, settings)
 
 	if not parsed.get("wa_id"):
 		return {"status": "ignored", "reason": "no sender"}
+
+	# Providers retry a slow delivery: answering it again would send the reply twice.
+	if is_duplicate(parsed):
+		return {"status": "ok", "handled": "duplicate"}
 
 	account = resolve_account(parsed.get("instance_id"), settings)
 	log_name = log_incoming(parsed, payload, settings, account)
 
 	frappe.db.commit()
+	mark_seen(parsed)
 
 	result = None
 	try:
@@ -171,6 +183,83 @@ def handle(payload: dict, settings) -> dict:
 		"whatsapp_message": log_name,
 		"auto_reply": bool(result),
 	}
+
+
+def is_duplicate(parsed: dict) -> bool:
+	message_id = parsed.get("message_id")
+	if not message_id:
+		return False
+	if frappe.db.exists("WhatsApp Chat Message", {"message_id": message_id, "direction": "Incoming"}):
+		return True
+	# Covers a retry that lands while the first delivery is still waiting for the AI,
+	# and sites that do not log incoming messages.
+	# The claim is short, so a message whose worker died before saving it is accepted on a later retry.
+	return not frappe.cache.set(seen_key(message_id), 1, nx=True, ex=CLAIM_SECONDS)
+
+
+def seen_key(message_id: str):
+	return frappe.cache.make_key(f"whatsapp_seen:{message_id}")
+
+
+def mark_seen(parsed: dict) -> None:
+	if parsed.get("message_id"):
+		frappe.cache.set(seen_key(parsed["message_id"]), 1, ex=SEEN_SECONDS)
+
+
+def is_staff_message(parsed: dict) -> bool:
+	"""False for receipts, reactions and sync notices, which also arrive as from our number."""
+	event = str(parsed.get("event") or "").lower()
+	if any(word in event for word in ("ack", "status", "receipt", "update")):
+		return False
+	return bool(parsed.get("message")) or (parsed.get("message_type") or "text") not in NOT_A_MESSAGE
+
+
+def handle_own_message(parsed: dict, settings) -> dict:
+	"""A message from our own number: either an echo of ours, or staff typing on the phone.
+
+	When staff answer from the phone, keep it in the chat and stop the assistant
+	talking over them.
+	"""
+	from whatsapp.services.messaging import was_sent_by_us
+	from whatsapp.utils.phone import digits_only
+
+	number, message_id = parsed.get("wa_id"), parsed.get("message_id")
+	text = parsed.get("message") or ""
+	echo = {"status": "ignored", "reason": "outgoing echo"}
+
+	if not number or parsed.get("is_group") or not is_staff_message(parsed) or was_sent_by_us(number, text):
+		return echo
+	if any(digits_only(row.phone_number) == number for row in settings.accounts if row.phone_number):
+		return echo
+	if message_id and frappe.db.exists("WhatsApp Chat Message", {"message_id": message_id}):
+		return echo
+
+	contact = get_or_create(number)
+	record_activity(contact, "Outgoing", text or parsed.get("message_type"))
+	contact.pause(settings.pause_minutes())
+	contact.db_set({"needs_human": 0, "unread_count": 0}, update_modified=False)
+
+	if settings.log_outgoing:
+		frappe.get_doc(
+			{
+				"doctype": "WhatsApp Chat Message",
+				"direction": "Outgoing",
+				"status": "Sent",
+				"agent": "Staff",
+				"account": resolve_account(parsed.get("instance_id"), settings),
+				"contact": contact.name,
+				"to_number": number,
+				"chat_id": parsed.get("chat_id"),
+				"message_type": parsed.get("message_type") or "text",
+				"message": text,
+				"media_filename": parsed.get("media_filename"),
+				"message_id": message_id,
+				"sent_on": parsed.get("timestamp") or now_datetime(),
+			}
+		).insert(ignore_permissions=True)
+
+	frappe.db.commit()
+	return {"status": "ok", "handled": "staff message"}
 
 
 def handle_event(payload: dict, settings) -> dict:
@@ -230,7 +319,7 @@ def resolve_account(instance_id: str | None, settings) -> str | None:
 
 def log_incoming(parsed: dict, payload: dict, settings, account: str | None) -> str | None:
 	contact = get_or_create(parsed["wa_id"], parsed.get("push_name"), parsed.get("is_group"))
-	record_activity(contact, "Incoming")
+	record_activity(contact, "Incoming", parsed.get("message") or parsed.get("message_type"))
 
 	if not settings.log_incoming:
 		return None

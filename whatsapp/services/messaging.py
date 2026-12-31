@@ -1,5 +1,6 @@
 """Outbound sending, with every message logged against a contact."""
 
+import hashlib
 import json
 
 import frappe
@@ -27,6 +28,8 @@ def send_message(
 	matched_rule: str | None = None,
 	media_base64: str | None = None,
 	media_mimetype: str | None = None,
+	agent: str | None = None,
+	agent_key: str | None = None,
 ) -> dict:
 	"""Send a WhatsApp message and record it.
 
@@ -55,7 +58,8 @@ def send_message(
 	has_media = bool(media_url or media_base64)
 
 	log = None
-	if settings.log_outgoing:
+	# An agent_key is how an agent knows what it already sent, so those are kept even with logging off.
+	if settings.log_outgoing or agent_key:
 		log = frappe.get_doc(
 			{
 				"doctype": "WhatsApp Chat Message",
@@ -74,11 +78,15 @@ def send_message(
 				"sent_on": now_datetime(),
 				"in_reply_to": in_reply_to,
 				"matched_rule": matched_rule,
+				"agent": agent,
+				"agent_key": agent_key,
 				"reference_doctype": reference_doctype,
 				"reference_name": reference_name,
 			}
 		)
 		log.insert(ignore_permissions=True)
+
+	remember_sent(number, message or "")
 
 	try:
 		if media_base64:
@@ -103,13 +111,30 @@ def send_message(
 			updates["raw_payload"] = frappe.as_json(response)
 		log.db_set(updates, update_modified=False)
 
-	record_activity(contact, "Outgoing")
+	record_activity(contact, "Outgoing", message or media_filename)
+
+	if reference_doctype == "Quotation" and contact.crm_stage in (None, "", "New", "Qualified"):
+		contact.db_set("crm_stage", "Quoted", update_modified=False)
 
 	return {
 		"whatsapp_message": log.name if log else None,
 		"to": number,
 		"response": response,
 	}
+
+
+def sent_key(number: str, message: str) -> str:
+	digest = hashlib.sha1((message or "").strip().encode()).hexdigest()
+	return f"whatsapp_sent:{number}:{digest}"
+
+
+def remember_sent(number: str, message: str) -> None:
+	"""Note a send where the webhook can see it at once, before this transaction commits."""
+	frappe.cache.set_value(sent_key(number, message), 1, expires_in_sec=300)
+
+
+def was_sent_by_us(number: str, message: str) -> bool:
+	return bool(frappe.cache.get_value(sent_key(number, message), expires=True))
 
 
 def send_template(

@@ -30,14 +30,19 @@
   "needs_human",
   "ai_summary",
   "lead",
+  "crm_stage",
+  "draft_quotation",
   "activity_section",
   "last_message_on",
   "incoming_count",
   "column_break_activity",
   "outgoing_count",
+  "unread_count",
+  "last_message",
   "controls_section",
   "opted_out",
   "exclude_from_auto_reply",
+  "ai_paused_until",
   "column_break_controls",
   "blocked"
  ],
@@ -191,6 +196,20 @@
    "options": "Lead"
   },
   {
+   "fieldname": "crm_stage",
+   "fieldtype": "Select",
+   "label": "Pipeline Stage",
+   "options": "\nNew\nQualified\nQuoted\nWon\nLost",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "draft_quotation",
+   "fieldtype": "Link",
+   "label": "Draft Quotation",
+   "options": "Quotation",
+   "read_only": 1
+  },
+  {
    "fieldname": "activity_section",
    "fieldtype": "Section Break",
    "label": "Activity"
@@ -221,6 +240,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "unread_count",
+   "fieldtype": "Int",
+   "label": "Unread",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_message",
+   "fieldtype": "Small Text",
+   "label": "Last Message",
+   "read_only": 1
+  },
+  {
    "fieldname": "controls_section",
    "fieldtype": "Section Break",
    "label": "Controls"
@@ -240,6 +271,12 @@
    "label": "Exclude From Auto Reply"
   },
   {
+   "fieldname": "ai_paused_until",
+   "fieldtype": "Datetime",
+   "label": "Automation Paused Until",
+   "description": "Set when a member of staff replies or the assistant hands over. No automatic reply is sent before this time."
+  },
+  {
    "fieldname": "column_break_controls",
    "fieldtype": "Column Break"
   },
@@ -253,7 +290,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-15 20:30:00.000000",
+ "modified": "2026-12-31 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Whatsapp",
  "name": "WhatsApp Contact",
